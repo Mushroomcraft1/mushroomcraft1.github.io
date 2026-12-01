@@ -25,6 +25,7 @@ const loadJSONButton = document.getElementById("load-json");
 const clearDatabaseButton = document.getElementById("clear-database");
 const editorActiveGroup = createElement("select")
 const controlMode = document.getElementById("control-mode");
+const maxWidth = 1920;
 		
 editorActiveGroup.addEventListener("change", () => {
 	loadEditor(true);
@@ -58,7 +59,13 @@ document.querySelectorAll(".close-button").forEach(button => {
 
 renderer.setRenderOptions({
 	sampleRate: 120000,
-	samplesPerPixel: 4
+	samplesPerPixel: 4,
+	renderSinglePhase: true,
+	maxPixels: maxWidth 
+});
+
+sound.setSoundOptions({
+	fourierResolution: 1024
 });
 
 function pointerDownStartSound() {
@@ -447,9 +454,9 @@ function createEditorElement(key, schema, parent, trainValue) {
 function loadEditor(modeOverride) {
 	try {
 		if (!modeOverride) {
-			 editorActiveGroup.value = "B";
+			editorActiveGroup.value = "A";
 			for (const pulsing of train.pulsing) {
-				if (pulsing.min_motor_frequency != null) editorActiveGroup.value = "A";
+				if (pulsing.min_speed != null) editorActiveGroup.value = "B";
 			}
 		}
 
@@ -873,12 +880,46 @@ function displayValue(number) {
 	if (isNaN(number)) return "--";
 	return number.toFixed(2);
 }
+		
+const noOfFrequencies = 256;
+
+const spectograph = ctx.createImageData(maxWidth, noOfFrequencies);
 
 function renderLoop() {
 	const time = performance.now();
 	const delta = time - prevFrame;
 
 	renderer.renderVisualisations();
+
+	const soundFrequencies = sound.currentSoundFrequencies();
+	const bufferSize = spectograph.data.length;
+
+	if (soundFrequencies != null) {
+		for (let b = 0; b < bufferSize - 4; ++b) {
+			spectograph.data[b] = spectograph.data[b + 4];
+		}
+
+		for (let i = 0; i < noOfFrequencies; ++i) {
+			let amplitude = (soundFrequencies[i] ** 3) / (256 ** 2);
+			const b = bufferSize - spectograph.width * i * 4;
+			spectograph.data[b] = amplitude;
+			spectograph.data[b + 1] = amplitude;
+			spectograph.data[b + 2] = amplitude;
+			spectograph.data[b + 3] = amplitude;
+		}
+
+		let startX = spectograph.width - canvas.width;
+		let drawX = 0;
+		console.log(startX)
+
+		if (startX < 0) {
+			drawX = -startX;
+			startX = 0;
+		}
+
+		const height = canvas.height / 2;
+		ctx.putImageData(spectograph, -startX, height);
+	}
 
 	let power = 0;
 

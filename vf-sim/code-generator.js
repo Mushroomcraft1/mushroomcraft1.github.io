@@ -8,8 +8,15 @@ function generateTabs() {
 	return "\t".repeat(tabs);
 } 
 
-const preCode = `
-#include <Arduino.h>
+function tabLines(lines) {
+	return lines.split("\n").map(line => {
+		if (line.trim().length == 0) return "";
+		return generateTabs() + line;
+	}).join("\n")
+}
+
+const preCode = `#include <Arduino.h>
+#include <math.h>
 
 enum modes {
     OFF,
@@ -24,9 +31,10 @@ float Sine1 = 0;
 float Sine2 = 0;
 float Sine3 = 0;
 
-unsigned int deadTime = 4;
+unsigned int deadTime = 1;
 
-int PWMfreq = 400; 
+int asyncMode = 1;
+float PWMfreq = 400; 
 float sineFreq = 0;
 float power = 0.5;
 float throttle = 0;
@@ -48,7 +56,9 @@ unsigned long PWMfreqTimeInt;
 
 float completion = 0;
 unsigned long prevTime = 0;
+unsigned long prevThrottleTime = 0;
 unsigned long microsec = 0;
+unsigned long pulseStartTime = 0;
 
 int high1;
 int high2;
@@ -56,6 +66,10 @@ int high3;
 int low1;
 int low2;
 int low3;
+
+float syncOffset1;
+float syncOffset2;
+float syncOffset3;
 
 int analogueStick = 18;
 int button = 17;
@@ -108,15 +122,15 @@ void setup() {
     R_PORT1->POSR |= enable; // pin for relay connecting mains
 
     delay(100);
-}`;
+}
+`;
 
-const pulsingCode = `
+const prePulsingCode = `
 
 void loop() {
     unsigned long rawMicroSec = micros();
     microsec += rawMicroSec - prevTime;
-    if (microsec > sineFreqTimeInt) microsec = 0;
-    float curTime = (float)(microsec % PWMfreqTimeInt);
+    if (microsec > sineFreqTimeInt) microsec %= sineFreqTimeInt;
     completion = (float)(microsec) / sineFreqTime;
     prevTime = rawMicroSec;
     
@@ -126,10 +140,16 @@ void loop() {
         Sine1 = sin(completion * tau);
         Sine2 = sin(completion * tau + offset120deg);
         Sine3 = sin(completion * tau + offset240deg);
+        syncOffset1 = 0;
+        syncOffset2 = 2/3;
+        syncOffset3 = 4/3;
     } else if (sineFreq < -0.01f) {
         Sine1 = sin(completion * tau + offset120deg) ;
         Sine2 = sin(completion * tau);
         Sine3 = sin(completion * tau + offset240deg);
+        syncOffset1 = 2/3;
+        syncOffset2 = 0;
+        syncOffset3 = 4/3;
     } else {
         Sine1 = 0.0f;
         Sine2 = 0.0f;
@@ -142,21 +162,36 @@ void loop() {
     {
         case SYNC:
         {
-            float triangleSync = abs(fmod(noOfSwitches * completion, 2.0f) - 1);
+            float triangleSync1 = abs(fmod(noOfSwitches * completion + syncOffset1, 2.0f) - 1);
+            float triangleSync2 = abs(fmod(noOfSwitches * completion + syncOffset2, 2.0f) - 1);
+            float triangleSync3 = abs(fmod(noOfSwitches * completion + syncOffset3, 2.0f) - 1);
 
             int pattern1 = Sine1 > 0 ? high1 : low1;
             int pattern2 = Sine2 > 0 ? high2 : low2;
             int pattern3 = Sine3 > 0 ? high3 : low3;
 
-            int mask1 = abs(Sine1 * power) > triangleSync ? pattern1 : 0;
-            int mask2 = abs(Sine2 * power) > triangleSync ? pattern2 : 0;
-            int mask3 = abs(Sine3 * power) > triangleSync ? pattern3 : 0;
+            int mask1 = abs(Sine1 * power) > triangleSync1 ? pattern1 : 0;
+            int mask2 = abs(Sine2 * power) > triangleSync2 ? pattern2 : 0;
+            int mask3 = abs(Sine3 * power) > triangleSync3 ? pattern3 : 0;
 
             mask = mask1 | mask2 | mask3;
             break;
         }
         case ASYNC:
         {
+            if (rawMicroSec - pulseStartTime >= PWMfreqTimeInt) {
+`;
+
+const endPulsingCode = `
+                PWMfreqTime = 1000000.0f / PWMfreq;
+                PWMfreqTimeInt = (unsigned long)PWMfreqTime;
+                pulseStartTime = rawMicroSec;
+            }
+            if (pulseStartTime > rawMicroSec + PWMfreqTimeInt) {
+                pulseStartTime = 0;
+            }
+
+            float curTime = fmod(rawMicroSec - pulseStartTime, PWMfreqTime);
             float triangleSync = abs(fmod(curTime / PWMfreqTime * 2, 2.0f) - 1);
 
             int mask1 = (Sine1 > 0 ? high1 : low1);
@@ -179,35 +214,12 @@ void loop() {
     R_PORT1->PORR |= ~mask & fullMask; // turn off reverse
     delayMicroseconds(deadTime);
     R_PORT1->POSR |= mask;
-
-    if ((itteration % 101) == 0) {
 `;
-
-const endCode = `
-    }
-    // if ((itteration % 771) == 0) {
-    //     if ((float)analogRead(button) / ADCSteps > 0.5f) {
-    //         sineFreq = 0;
-    //         power = 0;
-    //         sineFreqTime = 1;
-    //         sineFreqTimeInt = (unsigned long)sineFreqTime;
-    //     }
-    // }
-
-    if (++itteration > 1000) {
-        itteration = 0;
-        float analogueVal = (float)analogRead(analogueStick) / ADCSteps - analogueStickZero;
-        if (abs(analogueVal) > 0.05f) {
-            throttle = analogueVal / 30.0f; 
-        } else {
-            throttle = 0;
-        }
-    }
-}`;
 
 function generateCode() {
 	let frequencies = ``;
 	let ifStatements = ``;
+	let asyncModes = ``;
 	const parsedTrain = getTrainData();
 	let idx = 0;
 	let frequenciesVariableIdx = 0;
@@ -224,11 +236,19 @@ function generateCode() {
 
 		tabs += 1;
 
-		switch (pulsing.mode) {
+		function interpolateValue(value) {
+			if (typeof value == "number") return `${value}`;
+			return `(absSineFreq - ${pulsing.min_motor_frequency})
+	 / ${pulsing.max_motor_frequency - pulsing.min_motor_frequency}
+	 * ${value.end - value.start} + ${value.start};`
+		}
+
+		if (pulsing.mode.startsWith("ASYNC")) {
+			switch (pulsing.mode) {
 			case "ASYNC":
 				{
 					ifStatements += generateTabs() + `switchingMode = ASYNC;\n`
-								 +  generateTabs() + `\tPWMfreq = (float)(${pulsing.carrier_frequency});\n`;
+								 +  generateTabs() + `\tPWMfreq = (float)(${interpolateValue(pulsing.carrier_frequency)});\n`;
 					break;
 				}
 			case "ASYNC-STEP":
@@ -253,51 +273,59 @@ function generateCode() {
 				{
 					let oscillation = ``;
 
+					let min = interpolateValue(pulsing.min_carrier_frequency);
+					let max = interpolateValue(pulsing.max_carrier_frequency);
+
 					switch (pulsing.oscillation_mode) {
 						case "TRIANGLE":
 							oscillation = generateTabs() + `float factor = timeFactor >= 0.5f ? 2.0f - 2.0f * timeFactor : 2.0f * timeFactor;\n`
-										+ generateTabs() + `PWMfreq = (float)(${pulsing.max_carrier_frequency - pulsing.min_carrier_frequency} `
-										+  `* factor + ${pulsing.min_carrier_frequency});`;
+										+ generateTabs() + `PWMfreq = (float)((${max} - ${min}) `
+										+  `* factor + ${min});`;
 							break;
 						case "SAW-RISING":
-							oscillation = generateTabs() + `PWMfreq = (float)(${pulsing.max_carrier_frequency - pulsing.min_carrier_frequency} `
-										+ `* timeFactor + ${pulsing.min_carrier_frequency});`;
+							oscillation = generateTabs() + `PWMfreq = (float)((${max} - ${min}) `
+										+ `* timeFactor + ${min});`;
 							break;
 						case "SAW-FALLING":
-							oscillation = generateTabs() + `PWMfreq = (float)(${pulsing.max_carrier_frequency - pulsing.min_carrier_frequency} `
-										+ `* (1.0f - timeFactor) + ${pulsing.min_carrier_frequency});`;
+							oscillation = generateTabs() + `PWMfreq = (float)((${max} - ${min}) `
+										+ `* (1.0f - timeFactor) + ${min});`;
 							break;
 						case "SINE":
 							oscillation = generateTabs() + `float factor = sin(timeFactor * tau) / 2.0f + 0.5f;\n\t`
-										+ `PWMfreq = (float)(${pulsing.max_carrier_frequency - pulsing.min_carrier_frequency} `
-										+ `* factor + ${pulsing.min_carrier_frequency});`;
+										+ `PWMfreq = (float)((${max} - ${min}) `
+										+ `* factor + ${min});`;
 							break;
 						case "SQUARE":
-							oscillation = generateTabs() +  `PWMfreq = timeFactor <= 0.5f ? ${pulsing.min_carrier_frequency} : ${pulsing.max_carrier_frequency};`;
+							oscillation = generateTabs() +  `PWMfreq = timeFactor <= 0.5f ? ${min} : ${max};`;
 							break;
 					}
 
 					ifStatements += generateTabs() + `switchingMode = ASYNC;\n`
-								 +  generateTabs() + `float timeFactor = fmod((float)(rawMicroSec % 1000000) / 1000000.0f, `
-								 				   + `${1 / pulsing.oscillation_frequency}) * ${pulsing.oscillation_frequency};\n`
+								 +  generateTabs() + `float timeFactor = (float)(rawMicroSec % `
+								 				   + `${Math.floor(1_000_000 / pulsing.oscillation_frequency)}ul) `
+												   + `/ ${(1_000_000 / pulsing.oscillation_frequency).toFixed(2)}f;\n`
 								 +  generateTabs() + `${oscillation}\n`
 					break;
 				}
-			case "SYNC":
-				{
-					ifStatements += generateTabs() + `switchingMode = SYNC;\n`
-								 +  generateTabs() + `noOfSwitches = ${Math.floor(pulsing.pulses * 4)};\n`;
-					break;
-				}
-			case "AUTO-SYNC":
-				{
-					let equation = generateTabs() + `(int)(${pulsing.max_switching_frequency} / (absSineFreq * ${2 * pulsing.pulse_step}))`
-					if ((pulsing.min_pulses & 1) && (pulsing.pulse_step & 1) == 0) equation = `(${equation} | 1)`; 
-					ifStatements += generateTabs() + `switchingMode = SYNC;\n`
-								 +  generateTabs() + `noOfSwitches = min(${Math.floor(pulsing.max_pulses * 4)},`
-								 				   + ` max(${Math.floor(pulsing.min_pulses * 4)}, ${equation} * 4.0f));\n`;
-					break;
-				}
+			}
+		} else {
+			switch (pulsing.mode) {
+				case "SYNC":
+					{
+						ifStatements += generateTabs() + `switchingMode = SYNC;\n`
+									+  generateTabs() + `noOfSwitches = ${Math.floor(pulsing.pulses * 4)};\n`;
+						break;
+					}
+				case "AUTO-SYNC":
+					{
+						let equation = generateTabs() + `(int)(${interpolateValue(pulsing.max_switching_frequency)} / (absSineFreq * ${2 * pulsing.pulse_step}))`
+						if ((pulsing.min_pulses & 1) && (pulsing.pulse_step & 1) == 0) equation = `(${equation} | 1)`; 
+						ifStatements += generateTabs() + `switchingMode = SYNC;\n`
+									+  generateTabs() + `noOfSwitches = min(${Math.floor(pulsing.max_pulses * 4)},`
+													+ ` max(${Math.floor(pulsing.min_pulses * 4)}, ${equation} * 4.0f));\n`;
+						break;
+					}
+			}
 		}
 
 		tabs -= 1;
@@ -309,15 +337,32 @@ function generateCode() {
 		}
 	}
 
-	const selectionCode = generateTabs() + `sineFreq += throttle;\n`
-						+ generateTabs() + `float absSineFreq = abs(sineFreq);\n`
-						+ generateTabs() + `power = max(0.3f, min(1.0f, absSineFreq / 50.0f));\n\n`
-						+ `${ifStatements}\n\n`
-						+ generateTabs() + `sineFreqTime = 1000000.0f / min(50, absSineFreq);\n`
-						+ generateTabs() + `sineFreqTimeInt = (unsigned long)sineFreqTime;\n`
-						+ generateTabs() + `PWMfreqTime = 1000000.0f / PWMfreq;\n`
-						+ generateTabs() + `PWMfreqTimeInt = (unsigned long)PWMfreqTime;`;
+	const selectionCode = tabLines(`if ((itteration % 101) == 0) {
+	if (prevThrottleTime > rawMicroSec) prevThrottleTime = 0;
+	float delta = (float)(rawMicroSec - prevThrottleTime) / 1000000.0f;
+	sineFreq += throttle * delta;
+	float absSineFreq = abs(sineFreq);
 
-	code = `${preCode}${frequencies}${pulsingCode}${selectionCode}${endCode}`;
+	${ifStatements}
+
+	sineFreqTime = 1000000.0f / absSineFreq;
+	sineFreqTimeInt = (unsigned long)sineFreqTime;
+	PWMfreqTime = 1000000.0f / PWMfreq;
+	PWMfreqTimeInt = (unsigned long)PWMfreqTime;\n}`);
+
+	const acceleration = (parsedTrain.controls.acceleration ?? 5) * parsedTrain.speed_per_motor_hz;	
+	const endCode =`
+	if (++itteration > 1000) {
+		itteration = 0;
+		float analogueVal = ((float)analogRead(analogueStick) / ADCSteps - analogueStickZero) * 2.0f; // -1 to 1
+		if (abs(analogueVal) > 0.05f) {
+			throttle = analogueVal * ${acceleration}; // Hz / sec 
+		} else {
+			throttle = 0;
+		}
+	}
+}`;
+
+	const code = `${preCode}${frequencies}${prePulsingCode}${asyncModes}${endPulsingCode}${selectionCode}${endCode}`;
 	return code;
 }

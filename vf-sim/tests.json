@@ -1,4 +1,42 @@
 {
+	"power": {
+		"speed_per_motor_hz": 1.2631344689832966,
+		"controls": {
+			"acceleration": 5,
+			"deceleration": 6,
+			"max_speed": 160,
+			"peak_point": 20,
+			"min_power": 0.3,
+			"max_power": 1
+		},
+		"pulsing": [
+			{
+				"mode": "ASYNC-SWEEP",
+				"min_motor_frequency": 0,
+				"min_carrier_frequency": 100,
+				"max_carrier_frequency": 850,
+				"max_motor_frequency": 25
+			},
+			{
+				"mode": "SYNC",
+				"min_motor_frequency": 25,
+				"pulses": 7,
+				"max_motor_frequency": 32
+			},
+			{
+				"mode": "SYNC",
+				"min_motor_frequency": 32,
+				"pulses": 21,
+				"max_motor_frequency": 45
+			},
+			{
+				"mode": "SYNC",
+				"min_motor_frequency": 45,
+				"pulses": 1,
+				"max_motor_frequency": 1000
+			}
+		]
+	},
 	"music": {
 		"wheel_diameter": 0.84,
 		"gear_ratio_motor_side": 6,

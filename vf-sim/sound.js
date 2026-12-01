@@ -1,4 +1,5 @@
-export { setSoundOptions, startSound, stopSound, getSoundData, startRecording, stopRecording, setRecordingSavedCallback };
+export { setSoundOptions, startSound, stopSound, getSoundData, currentSoundFrequencies,
+	startRecording, stopRecording, setRecordingSavedCallback };
 
 let soundStarted = false;
 
@@ -8,12 +9,13 @@ let soundOptions = {
 	bufferDuration: 50,
 	volume: 1,
 	smoothLength: 5,
+	fourierResolution: 2048,
 	useInterpolation: true,
 	debug: false
 };
 
 
-let audioCtx = new AudioContext(), gainNode, recordNode, recordingSavedCallback;
+let audioCtx = new AudioContext(), gainNode, recordNode, recordingSavedCallback, analyser;
 
 /**
  * @param {Object} soundOptions
@@ -25,6 +27,10 @@ function setSoundOptions(newOptions) {
 
 	if (gainNode != null) {
 		gainNode.gain.linearRampToValueAtTime(soundOptions.volume, audioCtx.currentTime + 0.5);
+	}
+
+	if (analyser != null) {
+		analyser.fftSize = 2048;
 	}
 }
 
@@ -125,6 +131,13 @@ function audioBufferToWav(sampleRate, channelBuffers) {
 	return buffer;
 }
 
+function currentSoundFrequencies() {
+	if (analyser == null) return null;
+	const data = new Uint8Array(analyser.frequencyBinCount);
+	analyser.getByteFrequencyData(data);
+	return data;
+}
+
 async function startSound() {
 	return new Promise((res, rej) => {
 		if (soundStarted) stopSound();
@@ -148,10 +161,12 @@ async function startSound() {
 					});
 				recordNode = new AudioWorkletNode(audioCtx, "vf-record");
 				gainNode = new GainNode(audioCtx);
+				analyser = audioCtx.createAnalyser();
 
 				noiseNode
 					.connect(smoothNode)
 					.connect(speedDistortNode)
+					.connect(analyser)
 					.connect(gainNode)
 					.connect(recordNode)
 					.connect(audioCtx.destination);
@@ -190,6 +205,8 @@ async function startSound() {
 					if (typeof recordingSavedCallback == "function") recordingSavedCallback(url); 
 					else console.error("No callback function set for once a recording is saved.");
 				};
+
+				setSoundOptions({});
 
 				res((data, deltaTime) => {
 					data.deltaTime = deltaTime;
