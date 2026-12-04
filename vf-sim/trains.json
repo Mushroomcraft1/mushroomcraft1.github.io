@@ -193,55 +193,6 @@
 			}
 		]
 	},
-	"Class 465": {
-		"speed_per_motor_hz": 1.2631344689832966,
-		"controls": {
-			"acceleration": 5,
-			"deceleration": 6,
-			"max_speed": 160,
-			"peak_point": 100,
-			"min_power": 0.1,
-			"max_power": 1
-		},
-		"pulsing": [
-			{
-				"mode": "ASYNC",
-				"min_motor_frequency": 0,
-				"carrier_frequency": 600,
-				"max_motor_frequency": 6.315672344916483
-			},
-			{
-				"mode": "SYNC",
-				"min_motor_frequency": 6.315672344916483,
-				"pulses": 40,
-				"max_motor_frequency": 7.57880681389978
-			},
-			{
-				"mode": "SYNC",
-				"min_motor_frequency": 7.57880681389978,
-				"pulses": 32,
-				"max_motor_frequency": 11.368210220849669
-			},
-			{
-				"mode": "SYNC",
-				"min_motor_frequency": 11.368210220849669,
-				"pulses": 22,
-				"max_motor_frequency": 17.304942225071162
-			},
-			{
-				"mode": "SHE-PWM",
-				"min_motor_frequency": 17.304942225071162,
-				"pulses": 7,
-				"max_motor_frequency": 29.052092786615823
-			},
-			{
-				"mode": "SHE-PWM",
-				"min_motor_frequency": 29.052092786615823,
-				"pulses": 5,
-				"max_motor_frequency": 1000
-			}
-		]
-	},
 	"Class 700 (3rd Rail)": {
 		"wheel_diameter": 0.84,
 		"gear_ratio_motor_side": 6,
@@ -264,23 +215,18 @@
 					"end": 650
 				},
 				"max_carrier_frequency": {
-					"start": 750,
-					"end": 850
+					"start": 650,
+					"end": 750
 				},
 				"oscillation_frequency": 6.5,
-				"oscillation_mode": "SAW-RISING"
+				"oscillation_mode": "SAW-RISING",
+				"min_motor_frequency": 0
 			},
 			{
 				"mode": "ASYNC-OSCILLATING",
 				"min_speed": 35,
-				"min_carrier_frequency": {
-					"start": 1500,
-					"end": 1600
-				},
-				"max_carrier_frequency": {
-					"start": 1700,
-					"end": 1900
-				},
+				"min_carrier_frequency": 1200,
+				"max_carrier_frequency": 1400,
 				"oscillation_frequency": 6.5,
 				"oscillation_mode": "SAW-RISING"
 			},
@@ -306,24 +252,18 @@
 			{
 				"mode": "ASYNC",
 				"min_motor_frequency": 0,
-				"carrier_frequency": {
-					"start": 4000,
-					"end": 3997
-				},
-				"max_motor_frequency": 5.684105110424834
+				"carrier_frequency": 2000,
+				"max_motor_frequency": 6
 			},
 			{
 				"mode": "ASYNC",
-				"min_motor_frequency": 5.684105110424834,
-				"carrier_frequency": {
-					"start": 2000,
-					"end": 1990
-				},
-				"max_motor_frequency": 56.84105110424835
+				"min_motor_frequency": 6,
+				"carrier_frequency": 1000,
+				"max_motor_frequency": 55
 			},
 			{
 				"mode": "SYNC",
-				"min_motor_frequency": 56.84105110424835,
+				"min_motor_frequency": 55,
 				"pulses": 11,
 				"max_motor_frequency": 1000
 			}
