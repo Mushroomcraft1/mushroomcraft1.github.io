@@ -314,9 +314,10 @@ function createEditorElement(key, schema, parent, trainValue) {
 			element = createInput(name, container, null, dataType.description);
 			break;
 		}
+		case "PULSE-ANGLES":
 		case "FLOAT-ARRAY": 
 		case "FREQUENCY-ARRAY": {
-			let value = trainValue ?? [];
+			let value = trainValue ?? schema.default ?? [];
 
 			const input = createElement("input", {
 				value, type: "text", "data-key": key, "data-type": "NUMBER-ARRAY",
@@ -910,7 +911,6 @@ function renderLoop() {
 
 		let startX = spectograph.width - canvas.width;
 		let drawX = 0;
-		console.log(startX)
 
 		if (startX < 0) {
 			drawX = -startX;
@@ -933,6 +933,7 @@ function renderLoop() {
 		const trainPeakPoint = train?.controls?.peak_point ?? 100;
 		const trainAcceleration = train?.controls?.acceleration ?? 2.5;
 		const trainDeceleration = train?.controls?.deceleration ?? 3;
+		const decelerationCutoff = train?.controls?.deceleration_cutoff ?? 0;
 
 		const minPower = train?.controls?.min_power ?? 0.1;
 		const maxPower = train?.controls?.max_power ?? 1;
@@ -946,10 +947,10 @@ function renderLoop() {
 			acceleration = trainDeceleration * factor / 1000 * delta;
 		}
 
-		if (controlMode.value == "Throttle") {
-			power = Math.max(minPower, Math.abs(factor
-			 * Math.min(1, speed / trainPeakPoint)
-			 * maxPower));
+		if (controlMode.value == "Throttle" && (speed > decelerationCutoff || factor > 0)) {
+			power = Math.abs(
+				Math.min(1, minPower + speed / trainPeakPoint
+			 * (maxPower - minPower) * Math.abs(factor)));
 		}
 
 		speed += acceleration;

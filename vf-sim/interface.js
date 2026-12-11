@@ -100,6 +100,11 @@ const JSONSchema = {
 			"min": 0.1,
 			"increment": 0.01 ,
 			"default": 1
+		},
+		"deceleration_cutoff": {
+			"text": "Deceleration Cutoff",
+			"type": "SPEED",
+			"min": 0
 		}
 	},
 	"pulsing": {
@@ -240,6 +245,13 @@ const JSONSchema = {
 					"type": "ANY-FREQUENCY",
 					"default": 500
 				}
+			},
+			"CUSTOM": {
+				"pulse_angles": {
+					"text": "Pulse Angles",
+					"type": "PULSE-ANGLES",
+					"default": "10,20,30,40,50,60,70"
+				}
 			}
 		}
 	}
@@ -308,6 +320,9 @@ const dataTypes = {
 	},
 	"FLOAT-ARRAY": {
 		"description": "A list of numbers separated by commas"
+	},
+	"PULSE-ANGLES": {
+		"description": "An ordered list of on/off angles, 0-90"
 	}
 };
 
@@ -447,6 +462,11 @@ function setTrain(trainID) {
 				checkNull("pulses");
 				break;
 			}
+			case "CUSTOM":
+			{
+				checkNull("pulse_angles");
+				break;
+			}
 			case "PWM":
 			case "ASYNC":
 			{
@@ -572,7 +592,7 @@ function commandVF(frequency, power, deltaTime) {
 		const { min_motor_frequency, max_motor_frequency, oscillation_mode, oscillation_frequency,
 			pulses, mode, carrier_frequency, carrier_frequencies, min_carrier_frequency, 
 			max_carrier_frequency, min_pulses, max_pulses, pulse_step, max_switching_frequency,
-			frequencies, beats, tempo } = pulsing;
+			frequencies, beats, tempo, pulse_angles } = pulsing;
 
 		if (absFrequency >= min_motor_frequency && absFrequency < max_motor_frequency) {
 			data = { mode, power, frequency };
@@ -701,6 +721,10 @@ function commandVF(frequency, power, deltaTime) {
 					{
 						data.carrier_frequency = getValue(carrier_frequency, min_motor_frequency, max_motor_frequency, absFrequency);
 						break;
+					}
+				case "CUSTOM":
+					{
+						data.pulse_angles = pulse_angles;
 					}
 				case "SYNC":
 				case "SHE-PWM":

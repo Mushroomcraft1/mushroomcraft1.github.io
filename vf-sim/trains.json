@@ -1,54 +1,63 @@
 {
 	"1996 Stock": {
-		"wheel_diameter": 0.740,
-		"gear_ratio_motor_side": 13,
-		"gear_ratio_wheel_side": 2,
-		"motor_poles": 4,
+		"speed_per_motor_hz": 1.5533140091551347,
 		"controls": {
+			"acceleration": 5,
+			"deceleration": 6,
 			"max_speed": 100,
-			"peak_point": 30,
-			"min_power": 0.3
+			"peak_point": 20,
+			"min_power": 0,
+			"max_power": 1,
+			"deceleration_cutoff": 7
 		},
 		"pulsing": [
 			{
-				"min_motor_frequency": 14.4,
-				"mode": "SYNC",
-				"pulses": 21
-			},
-			{
-				"min_motor_frequency": 0,
 				"mode": "ASYNC",
-				"carrier_frequency": 300
+				"min_motor_frequency": 0,
+				"carrier_frequency": 300,
+				"max_motor_frequency": 14.4
 			},
 			{
-				"min_motor_frequency": 20,
 				"mode": "SYNC",
-				"pulses": 15
+				"min_motor_frequency": 14.4,
+				"pulses": 21,
+				"max_motor_frequency": 18
 			},
 			{
-				"min_motor_frequency": 24.5,
+				"mode": "SYNC",
+				"min_motor_frequency": 18,
+				"pulses": 15,
+				"max_motor_frequency": 24
+			},
+			{
 				"mode": "SHE-PWM",
-				"pulses": 9
+				"min_motor_frequency": 24,
+				"pulses": 9,
+				"max_motor_frequency": 30
 			},
 			{
-				"min_motor_frequency": 29.8,
 				"mode": "SHE-PWM",
-				"pulses": 7
+				"min_motor_frequency": 30,
+				"pulses": 7,
+				"max_motor_frequency": 34
 			},
 			{
+				"mode": "SHE-PWM",
 				"min_motor_frequency": 34,
-				"mode": "SHE-PWM",
-				"pulses": 5
+				"pulses": 5,
+				"max_motor_frequency": 38
 			},
 			{
+				"mode": "SHE-PWM",
 				"min_motor_frequency": 38,
-				"mode": "SHE-PWM",
-				"pulses": 3
+				"pulses": 3,
+				"max_motor_frequency": 42
 			},
 			{
-				"min_motor_frequency": 42,
 				"mode": "SYNC",
-				"pulses": 1
+				"min_motor_frequency": 42,
+				"pulses": 1,
+				"max_motor_frequency": 1000
 			}
 		]
 	},
@@ -264,7 +273,7 @@
 			{
 				"mode": "SYNC",
 				"min_motor_frequency": 55,
-				"pulses": 11,
+				"pulses": 7,
 				"max_motor_frequency": 1000
 			}
 		]

@@ -2,7 +2,7 @@ export { setFrequency, setPower, setPulseCount, setCarrierFrequency, setOscillat
     setPulsingMethod, pulse, setBulkParameters, sineFreq, pulsingPower, PWMfreq, PWMfreqTime, pulsePattern, 
     pulsingMethod, high1, low1, high2, low2, high3, low3, highMask, lowMask, fullMask };
 
-// "ASYNC", "SYNC", "SHE-PWM"
+// "ASYNC", "SYNC", "SHE-PWM", "CUSTOM"
 let pulsingMethod;
 let oscillationFunction;
 
@@ -98,6 +98,18 @@ function setPulseCount(newPulseCount) {
 }
 
 /**
+ * Sets the on/off angles for pulsing at custom angles
+ * @param {Number[]} angles - Float array, angles 0-90
+ */
+function setPulsePattern(angles) {
+    pulseTimes = [];
+    angles.forEach(angle => {
+        pulseTimes.push(sin(angle / 360 * PI * 2));
+    });
+    pulsePattern = angles.length;
+}
+
+/**
  * Sets the pulsing frequency in Async mode
  * @param {Float} newFrequency 
  */
@@ -146,6 +158,7 @@ function setBulkParameters(parameters) {
     if (parameters.pulses != null) setPulseCount(parameters.pulses);
     if (parameters.mode != null) setPulsingMethod(parameters.mode);
     if (parameters.power != null) setPower(parameters.power);
+    if (parameters.pulse_angles != null) setPulsePattern(parameters.pulse_angles);
     setOscillationFunction(parameters.oscillation_function);
 }
 
@@ -201,6 +214,7 @@ function pulse(microsec, asyncMicrosec) {
                  | ((abs(Sine3 * pulsingPower) > triangleSync) ? pattern3 : 0);
             break;
         }
+        case "CUSTOM":
         case "SHE-PWM": {
             if (pulsingPower <= 0) break;
             const currentSin1 = abs(Sine1);

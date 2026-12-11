@@ -15,6 +15,18 @@ function tabLines(lines) {
 	}).join("\n")
 }
 
+const SHESwitchingAngles = {
+	"1": [36.8699],
+	"3": [23.6306, 38.0607, 47.8399],
+	"5": [18.3488, 24.9836, 33.8216, 46.4864, 52.0461],
+	"7": [15.4907, 19.3651, 27.2061, 34.6339, 39.9608, 50.3018, 54.1653],
+	"9": [13.7881, 16.4146, 23.3703, 28.3392, 33.4046, 40.3724, 44.0530, 52.5265, 55.4561],
+	"11": [12.2211, 13.8484, 18.8421, 27.1104, 31.0249, 45.3726, 47.9174, 54.5138, 56.6458, 80.7106, 83.9842],
+	"13": [9.6520, 13.1310, 16.8229, 22.8346, 27.1692, 31.3007, 34.7734, 55.7969, 57.4444, 69.7161, 71.7958, 77.4431, 80.1275],
+	"15": [4.4908, 6.3870, 14.0187, 15.9450, 18.3002, 23.5976, 27.6411, 31.5053, 34.6927, 47.2634, 49.3635, 62.9753, 64.8474, 78.0797, 80.6235],
+	"17": [10.3227, 11.2851, 16.3175, 18.5834, 20.1060, 24.5566, 28.0600, 31.4767, 34.2952, 45.1767, 47.0893, 51.9312, 53.5522, 57.9338, 58.8924, 79.3640, 81.6659]
+};
+
 const preCode = `#include <Arduino.h>
 #include <math.h>
 
@@ -23,6 +35,7 @@ enum modes {
 	ASYNC,
 	SYNC,
 	SYNC_OFFSET,
+	CUSTOM,
 	SHEPWM
 };
 
@@ -31,6 +44,9 @@ modes switchingMode = ASYNC;
 float Sine1 = 0;
 float Sine2 = 0;
 float Sine3 = 0;
+
+float *switchingAngles;
+int noOfSwitchingAngles = 0;
 
 unsigned int deadTime = 1;
 
@@ -142,15 +158,15 @@ void loop() {
 		Sine2 = sin(completion * tau + offset120deg);
 		Sine3 = sin(completion * tau + offset240deg);
 		syncOffset1 = 0;
-		syncOffset2 = 2/3;
-		syncOffset3 = 4/3;
+		syncOffset2 = 0.33333333333f;
+		syncOffset3 = 0.66666666666f;
 	} else if (sineFreq < -0.01f) {
 		Sine1 = sin(completion * tau + offset120deg) ;
 		Sine2 = sin(completion * tau);
 		Sine3 = sin(completion * tau + offset240deg);
-		syncOffset1 = 2/3;
+		syncOffset1 = 0.33333333333f;
 		syncOffset2 = 0;
-		syncOffset3 = 4/3;
+		syncOffset3 = 0.66666666666f;
 	} else {
 		Sine1 = 0.0f;
 		Sine2 = 0.0f;
@@ -178,9 +194,9 @@ void loop() {
 		}
 		case SYNC_OFFSET:
 		{
-			float triangleSync1 = abs(fmod(noOfSwitches * completion + syncOffset1, 2.0f) - 1);
-			float triangleSync2 = abs(fmod(noOfSwitches * completion + syncOffset2, 2.0f) - 1);
-			float triangleSync3 = abs(fmod(noOfSwitches * completion + syncOffset3, 2.0f) - 1);
+			float triangleSync1 = abs(fmod(noOfSwitches * completion + syncOffset1 * 2.0f, 2.0f) - 1);
+			float triangleSync2 = abs(fmod(noOfSwitches * completion + syncOffset2 * 2.0f, 2.0f) - 1);
+			float triangleSync3 = abs(fmod(noOfSwitches * completion + syncOffset3 * 2.0f, 2.0f) - 1);
 
 			int pattern1 = Sine1 > 0 ? high1 : low1;
 			int pattern2 = Sine2 > 0 ? high2 : low2;
@@ -219,6 +235,41 @@ const endPulsingCode = `
 				 | ((abs(Sine3 * power) > triangleSync) ? mask3 : 0);
 			break;
 		}
+		case CUSTOM:
+        case SHEPWM:
+        {
+			float completion1 = fmod(completion + syncOffset1, 1.0f) * 2.0f;
+			float completion2 = fmod(completion + syncOffset2, 1.0f) * 2.0f;
+			float completion3 = fmod(completion + syncOffset3, 1.0f) * 2.0f;
+			
+			int mask1 = 0;
+			int mask2 = 0;
+			int mask3 = 0;
+
+			if (completion1 >= 1.0f) mask1 = low1, completion1 -= 1; else mask1 = high1;
+			if (completion2 >= 1.0f) mask2 = low2, completion2 -= 1; else mask2 = high2;
+			if (completion3 >= 1.0f) mask3 = low3, completion3 -= 1; else mask3 = high3;
+
+			float prevAngle = 0;
+
+			mask = 0;
+
+			if (absSineFreq < 0.2) break;
+
+			for (int i = 0; i < noOfSwitchingAngles; ++i) {
+				float angle = switchingAngles[i];
+
+				if (i & 1) {
+					if (completion1 >= prevAngle && completion1 <= angle) mask |= mask1;
+					if (completion2 >= prevAngle && completion2 <= angle) mask |= mask2;
+					if (completion3 >= prevAngle && completion3 <= angle) mask |= mask3;
+				}
+
+				prevAngle = angle;
+			}
+
+            break;
+        }
 		default:
 		{
 			delayMicroseconds(deadTime);
@@ -234,20 +285,24 @@ const endPulsingCode = `
 `;
 
 function generateCode() {
-	let frequencies = ``;
+	const definedSHEModes = {};
+
+	let frequenciesConstants = ``;
+	let SHEConstants = ``;
 	let ifStatements = ``;
 	let asyncModes = [];
 	let switchStatement = ``;
 	const parsedTrain = getTrainData();
 	let idx = 0;
 	let frequenciesVariableIdx = 0;
+	let customPulsingIdx = 0;
 	const poleRatio = 1;
 
 	tabs = 1;
 
 	for (const pulsing of parsedTrain.pulsing) {
 		if (++idx >= parsedTrain.pulsing.length) {
-			ifStatements += generateTabs() + `{\n`; 
+			ifStatements += `{\n`; 
 		} else {
 			if (idx == 0) ifStatements += generateTabs();
 			ifStatements += `if (absSineFreq < (float)(${pulsing.max_motor_frequency * poleRatio})) {\n`;
@@ -277,7 +332,7 @@ function generateCode() {
 				case "ASYNC-STEP":
 					{
 						const len = pulsing.carrier_frequencies.length;
-						frequencies += `float frequencies${++frequenciesVariableIdx}[] = {${pulsing.carrier_frequencies.join(", ")}};\n\n`;
+						frequenciesConstants += `float frequencies${++frequenciesVariableIdx}[] = {${pulsing.carrier_frequencies.join(", ")}};\n\n`;
 						ifStatements += generateTabs() + `switchingMode = ASYNC;\n`
 									 +  generateTabs() + `PWMfreq = frequencies${frequenciesVariableIdx}[min(${len}, (int)((absSineFreq - ${pulsing.min_motor_frequency})`
 													   + ` / ${pulsing.max_motor_frequency - pulsing.min_motor_frequency} * (float)(${len})))];\n`
@@ -288,8 +343,7 @@ function generateCode() {
 					{
 						const scalar = (pulsing.max_carrier_frequency - pulsing.min_carrier_frequency)
 						/ (pulsing.max_motor_frequency - pulsing.min_motor_frequency);
-						PWMfreq = `PWMfreq = min(max(absSineFreq * ${scalar} + ${pulsing.min_carrier_frequency - scalar * pulsing.min_motor_frequency}, `
-								+ `${pulsing.min_carrier_frequency}), ${pulsing.max_carrier_frequency});\n`;
+						PWMfreq = `PWMfreq = absSineFreq * ${scalar} + ${pulsing.min_carrier_frequency - scalar * pulsing.min_motor_frequency};\n`;
 						break;
 					}
 				case "ASYNC-OSCILLATING":
@@ -347,9 +401,37 @@ function generateCode() {
 													   + ` / (absSineFreq * ${2 * pulsing.pulse_step})${offset ? " + 1" : ""}) * ${pulsing.pulse_step}`
 													   + ` - ${offset ? " - 1" : ""};\n`
 									 +  generateTabs() + `if (calculatedPulseCount > ${pulsing.max_pulses}) calculatedPulseCount -= ${pulsing.pulse_step};\n`
-									 +  generateTabs() + `noOfSwitches = min(${Math.floor(pulsing.max_pulses * 4)},`
-													   + ` max(${Math.floor(pulsing.min_pulses * 4)}, calculatedPulseCount * 4));\n`;
+									 +  generateTabs() + `noOfSwitches = min(${Math.floor(pulsing.max_pulses * 4)}, `
+													   + `max(${Math.floor(pulsing.min_pulses * 4)}, calculatedPulseCount * 4));\n`;
 						break;
+					}
+				case "SHE-PWM":
+					{
+						const noOfSwitchingAngles = (SHESwitchingAngles[pulsing.pulses]?.length ?? 0) * 2;
+						ifStatements += generateTabs() + `switchingMode = SHEPWM;\n`
+									 +  generateTabs() + `noOfSwitchingAngles = ${Math.floor(noOfSwitchingAngles)};\n`
+									 +  generateTabs() + `switchingAngles = SHE${pulsing.pulses};\n`;
+						if (!definedSHEModes[pulsing.pulses]) {
+							definedSHEModes[pulsing.pulses] = true;
+						}
+						break;
+					}
+				case "CUSTOM":
+					{
+						const noOfSwitchingAngles = pulsing.pulse_angles.length * 2;
+						ifStatements += generateTabs() + `switchingMode = CUSTOM;\n`
+									 +  generateTabs() + `noOfSwitchingAngles = ${Math.floor(noOfSwitchingAngles)};\n`
+									 +  generateTabs() + `switchingAngles = custom${++customPulsingIdx};\n`;
+						const angles = [];
+						const switches = pulsing.pulse_angles;
+
+						for (let i = 0; i < switches.length; ++i) {
+							angles.push(switches[i] / 180);
+						}
+						for (let i = switches.length - 1; i >= 0; --i) {
+							angles.push(1 - (switches[i] / 180));
+						}
+						SHEConstants += `float custom${customPulsingIdx}[] = { ${angles.join(", ")} };\n`
 					}
 			}
 		}
@@ -384,37 +466,67 @@ function generateCode() {
 		switchStatement += generateTabs() + `}\n`;
 	}
 
+	for (const key in definedSHEModes) {
+		const angles = [];
+
+		const switches = SHESwitchingAngles[key];
+
+		for (let i = 0; i < switches.length; ++i) {
+			angles.push(switches[i] / 180);
+		}
+		for (let i = switches.length - 1; i >= 0; --i) {
+			angles.push(1 - (switches[i] / 180));
+		}
+		SHEConstants += `float SHE${key}[] = { ${angles.join(", ")} };\n`
+	}
+	if (SHEConstants.length) SHEConstants += "\n";
+
 	tabs = 1;
 
 	const minPower = parsedTrain.controls?.min_power ?? 0.3;
 	const maxPower = parsedTrain.controls?.max_power ?? 1;
-	const peakPoint = (parsedTrain.controls?.peak_point ?? 20) / parsedTrain.speed_per_motor_hz
+	const peakPoint = (parsedTrain.controls?.peak_point ?? 20) * parsedTrain.speed_per_motor_hz
+	const acceleration = (parsedTrain.controls.acceleration ?? 5) * parsedTrain.speed_per_motor_hz;	
+	const deceleration = (parsedTrain.controls.deceleration ?? 6) * parsedTrain.speed_per_motor_hz;	
+	const decelerationCutoff = parsedTrain.controls.deceleration_cutoff ?? 0;
+	const topSpeed = (parsedTrain.controls?.max_speed ?? 100) * parsedTrain.speed_per_motor_hz
+
 	const selectionCode = tabLines(`if ((itteration % 101) == 0) {
 	if (prevThrottleTime > rawMicroSec) prevThrottleTime = 0;
 	float delta = (float)(rawMicroSec - prevThrottleTime) / 1000000.0f;
-	sineFreq += throttle * delta;
+	float sign = sineFreq >= 0 ? 1 : -1;
+
+	if (throttle * sign > 0) {
+		sineFreq += ${acceleration} * (1 - abs(sineFreq) / ${topSpeed}) * throttle * delta;
+	} else {
+		sineFreq += ${deceleration} * throttle * delta;
+	}
+
 	absSineFreq = abs(sineFreq);
-	power = max(${minPower}, min(${maxPower}, absSineFreq / ${peakPoint}));
+
+	if (throttle * sign > 0.0f || absSineFreq > (float)(${decelerationCutoff})) {
+		power = min(${maxPower}, ${minPower} + absSineFreq / ${peakPoint} * ${maxPower - minPower});
+	} else {
+		power = 0;
+	}
 
 	${ifStatements}
 
 	sineFreqTime = 1000000.0f / absSineFreq;
 	sineFreqTimeInt = (unsigned long)sineFreqTime;
 	prevThrottleTime = rawMicroSec;\n}`);
-
-	const acceleration = (parsedTrain.controls.acceleration ?? 5) * parsedTrain.speed_per_motor_hz;	
 	const endCode =`
 	if (++itteration > 1000) {
 		itteration = 0;
 		float analogueVal = ((float)analogRead(analogueStick) / ADCSteps - analogueStickZero) * 2.0f; // -1 to 1
 		if (abs(analogueVal) > 0.05f) {
-			throttle = analogueVal * ${acceleration}; // Hz / sec 
+			throttle = analogueVal;
 		} else {
 			throttle = 0;
 		}
 	}
 }`;
 
-	const code = `${preCode}${frequencies}${prePulsingCode}${switchStatement}${endPulsingCode}${selectionCode}${endCode}`;
+	const code = `${preCode}${frequenciesConstants}${SHEConstants}${prePulsingCode}${switchStatement}${endPulsingCode}${selectionCode}${endCode}`;
 	return code;
 }
